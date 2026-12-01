@@ -13,6 +13,31 @@ Portál neponúka verejné API — script ho obchádza priamymi HTTP volaniami s
 
 ---
 
+## Obsah
+
+- [Požiadavky](#požiadavky)
+- [Štruktúra projektu](#štruktúra-projektu)
+- [Lokálne spustenie (Mac / Linux)](#lokálne-spustenie-mac--linux)
+  - [1. Inštalácia](#1-inštalácia)
+  - [2. Konfigurácia](#2-konfigurácia)
+  - [3. Spustenie](#3-spustenie)
+  - [Výpočet nákladov (`costs.py`)](#výpočet-nákladov-costspy)
+  - [4. Automatické spúšťanie (cron)](#4-automatické-spúšťanie-cron)
+- [Dátový výstup](#dátový-výstup)
+  - [`data/latest.json`](#datalatestjson)
+  - [`data/tariffs.json`](#datatariffsjson)
+  - [`data/history.db`](#datahistorydb)
+- [Home Assistant integrácia](#home-assistant-integrácia)
+  - [Príprava](#príprava)
+  - [Cron v HA (SSH addon)](#cron-v-ha-ssh-addon)
+  - [File sensor v `configuration.yaml`](#file-sensor-v-configurationyaml)
+  - [Upozornenie na nízky kredit 2captcha](#upozornenie-na-nízky-kredit-2captcha)
+- [Poznámky](#poznámky)
+- [Troubleshooting](#troubleshooting)
+  - [Chýbajúce dni po výpadku HA](#chýbajúce-dni-po-výpadku-ha)
+
+---
+
 ## Požiadavky
 
 - Python 3.8+
