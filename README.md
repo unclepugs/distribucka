@@ -33,8 +33,6 @@ Portál neponúka verejné API — script ho obchádza priamymi HTTP volaniami s
   - [File sensor v `configuration.yaml`](#file-sensor-v-configurationyaml)
   - [Upozornenie na nízky kredit 2captcha](#upozornenie-na-nízky-kredit-2captcha)
 - [Poznámky](#poznámky)
-- [Troubleshooting](#troubleshooting)
-  - [Chýbajúce dni po výpadku HA](#chýbajúce-dni-po-výpadku-ha)
 
 ---
 
@@ -295,37 +293,3 @@ V HA to môžeš zachytiť cez log sensor alebo notifikáciu z cron mailu.
 - 15-minútové dáta sú dostupné s oneskorením (predchádzajúci deň)
 - `measuredValue` z API je v **kW** (okamžitý výkon) — script ho konvertuje na kWh (`× 0.25`)
 
----
-
-## Troubleshooting
-
-### Chýbajúce dni po výpadku HA
-
-**Príznak:** v tabuľke „Last 7 days“ (alebo v `costs.json` → `daily`) chýbajú niektoré dni — typicky tie, keď HA nebežal alebo nemal internet a ranný collector (06:00) sa nespustil / zlyhal.
-
-**Prečo sa to samo nedoplní:** collector sťahuje len dni **po poslednom `ALL_VALID` dni** v DB (`MAX(ts)`). Keď sa po výpadku stiahnu novšie dni, medzera ostane pred nimi a pri ďalších behoch sa preskočí.
-
-**Oprava** (príklad: chýba 24. a 25.11.):
-
-1. V HA SSH termináli zmaž záznamy **od prvého chýbajúceho dňa** (aj novšie — stiahnu sa znova):
-   ```bash
-   sqlite3 /config/distribucka/data/history.db "DELETE FROM readings WHERE DATE(ts) >= '2026-11-24';"
-   ```
-2. Spusti collector **cez HA**, nie zo SSH (venv funguje len v HA Core kontajneri):
-   Developer Tools → Actions → `shell_command.distribucka_collector` → Perform action.
-   Beží na pozadí ~1–2 min (rieši captchu). Výsledok over:
-   ```bash
-   tail -20 /config/distribucka/collector.log
-   ```
-3. Prepočítaj náklady za dotknutý mesiac (`costs.py` potrebuje len štandardnú knižnicu, dá sa zo SSH):
-   ```bash
-   cd /config/distribucka && python3 costs.py --month 2026-11
-   ```
-   Ak výpadok zasiahol aj predchádzajúci mesiac, spusti to aj pre neho.
-4. Obnov senzor (má `scan_interval: 3600`):
-   Developer Tools → Actions → `homeassistant.update_entity` → `sensor.distribucka_costs`.
-
-**Poznámky:**
-- Portál vracia dáta len za **aktuálny mesiac** — dni z minulého mesiaca sa po prelome mesiaca už nemusia dať dotiahnuť, preto backfill rob čo najskôr.
-- Ak `collector.log` hlási chybu prihlásenia alebo captchy, skontroluj kredit na 2captcha a údaje v `config.py`.
-- Ak `shell_command` vráti returncode 127, je pokazený venv — spusti `shell_command.distribucka_setup` (z Developer Tools, nie zo SSH).
