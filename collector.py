@@ -218,17 +218,34 @@ def get_interval_data(session, xcsrf, user, dp_id, from_date):
     daily_records    = []   # one record per day (kWh total)
     interval_records = []   # one record per 15-min slot (kWh = kW × 0.25h)
 
+    warned = False
     for day in profile.get("dailyIntervalData", []):
+        values    = day.get("values", [])
+        state     = day.get("dailyState", "UNKNOWN")
+        total_kwh = day.get("consumption")
+        if total_kwh is None:
+            # Portal sometimes omits the daily total (format change / incomplete day) —
+            # log what it sent once and fall back to the sum of 15-min values.
+            if not warned:
+                print(f"  WARNING: day without 'consumption', keys: {sorted(day.keys())}, "
+                      f"sample: { {k: v for k, v in day.items() if k != 'values'} }", file=sys.stderr)
+                warned = True
+            if not values:
+                log(f"  {day.get('date')} — no daily total and no 15-min values, skipped")
+                continue
+            total_kwh = round(sum(v["measuredValue"] * 0.25 for v in values), 3)
+            log(f"  {day.get('date')} — consumption computed from {len(values)} × 15-min values: {total_kwh} kWh ({state})")
+
         daily_records.append({
             "ts":               day["date"],
-            "value_kwh":        day["consumption"],
-            "state":            day["dailyState"],
+            "value_kwh":        total_kwh,
+            "state":            state,
             "interval_minutes": 1440,
         })
-        if OUTPUT_TYPE == "text" and day["dailyState"] == "ALL_VALID":
-            log(f"  {day['date']} — {day['consumption']} kWh")
+        if OUTPUT_TYPE == "text" and state == "ALL_VALID":
+            log(f"  {day['date']} — {total_kwh} kWh")
 
-        for v in day.get("values", []):
+        for v in values:
             ts = f"{v['dateMeasuredAt']}T{v['measuredAt']}"
             interval_records.append({
                 "ts":               ts,
