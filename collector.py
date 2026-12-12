@@ -37,6 +37,10 @@ METER_OUT          = _conf("METER_OUT",          "APP_METER_OUT")
 OUTPUT_TYPE        = _conf("OUTPUT_TYPE",        "APP_OUTPUT",     "text")   # text | short
 DATA_DIR           = _conf("DATA_DIR",           "APP_DATA_DIR",   "data")
 WARN_BALANCE_BELOW = float(_cfg.get("WARN_BALANCE_BELOW", os.getenv("APP_WARN_BALANCE", 1.0)))
+try:
+    from config_rates import BILLING_PERIOD_START_MONTH
+except ImportError:
+    BILLING_PERIOD_START_MONTH = 1
 ################################################################################
 
 SOURCE = "KOC"
@@ -441,6 +445,22 @@ def fetch_all(session, xcsrf, from_date):
     return output
 
 
+def _billing_period_start(day):
+    year = day.year if day.month >= BILLING_PERIOD_START_MONTH else day.year - 1
+    return date(year, BILLING_PERIOD_START_MONTH, 1)
+
+
+def _parse_from_arg():
+    """Optional `--from YYYY-MM-DD` — one-off backfill from a given date."""
+    if "--from" in sys.argv:
+        i = sys.argv.index("--from")
+        if i + 1 < len(sys.argv):
+            return date.fromisoformat(sys.argv[i + 1]).isoformat()
+        print("Usage: collector.py [--from YYYY-MM-DD]")
+        sys.exit(1)
+    return None
+
+
 def main():
     if not EMAIL or not SECRET:
         print("EMAIL and SECRET must be set in config.py.")
@@ -451,7 +471,10 @@ def main():
 
     db_path = os.path.join(DATA_DIR, "history.db")
     last    = _last_valid_date(db_path)
-    from_date = (last + timedelta(days=1)).isoformat() if last else f"{_today.year}-01-01"
+    from_date = _parse_from_arg() or (
+        (last + timedelta(days=1)).isoformat() if last
+        else _billing_period_start(_today).isoformat()   # empty DB → whole billing period
+    )
     log(f"Last valid record: {last or 'none'} → fetching from {from_date} to {TO_DATE}")
 
     if from_date > _today.isoformat():

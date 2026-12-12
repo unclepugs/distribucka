@@ -50,13 +50,14 @@ Portál neponúka verejné API — script ho obchádza priamymi HTTP volaniami s
 ├── tariffs.py           # sťahuje rozvrh VT/NT prepínania
 ├── costs.py             # výpočet finančných nákladov za deň / mesiac
 ├── config.py            # tvoje nastavenia (v .gitignore, necommitovať!)
+├── config_rates.py      # cenník ZSE s dátumom platnosti + zálohy (v gite)
 ├── config.sample.py     # šablóna — skopíruj a vyplň
 ├── requirements.txt     # Python závislosti
 ├── .gitignore
 └── data/                # vytvorí sa automaticky
     ├── history.db       # SQLite — celá história spotreby/výroby + tabuľka costs
     ├── latest.json      # aktuálny mesiac + 15-min detail (pre HA)
-    ├── costs.json       # finančné náklady aktuálneho mesiaca (pre HA)
+    ├── costs.json       # náklady: mesiac, mesiace, fakturačné obdobie + zálohy (pre HA)
     └── tariffs.json     # VT/NT rozvrh pre nakonfigurovaný HDO kód
 ```
 
@@ -118,11 +119,13 @@ OUTPUT_TYPE=short python3 collector.py
 
 > **Obmedzenie:** Ak distribútor retroaktívne opraví `VM` na `ALL_VALID` pre deň, ktorý je *starší* ako posledný `ALL_VALID` záznam v DB, collector to neodhalí — takéto spätné opravy sú však v praxi výnimočné.
 
-**Prvé spustenie (prázdna DB):** Script automaticky stiahne dáta od 1. januára aktuálneho roku — portál historické dáta podporuje.
+**Prvé spustenie (prázdna DB):** Script automaticky stiahne dáta od začiatku aktuálneho fakturačného obdobia (`BILLING_PERIOD_START_MONTH` v `config_rates.py`, ZSE: 1.12.) — portál historické dáta podporuje.
+
+**Jednorazové dotiahnutie staršieho obdobia:** `python3 collector.py --from 2025-12-01` (potom `python3 costs.py --all`).
 
 ### Výpočet nákladov (`costs.py`)
 
-Vypočíta finančné náklady na elektrinu z dát v `history.db`. Vyžaduje `tariffs.json` (spusti `tariffs.py`) a `RATES` v `config.py`.
+Vypočíta finančné náklady na elektrinu z dát v `history.db`. Vyžaduje `tariffs.json` (spusti `tariffs.py`) a `RATES` v `config_rates.py`.
 
 ```bash
 # Včerajší deň (default)
@@ -133,9 +136,19 @@ python3 costs.py --date 2026-10-14
 
 # Celý mesiac
 python3 costs.py --month 2026-10
+
+# Prepočet všetkých dní v history.db (po zmene cenníka)
+python3 costs.py --all
 ```
 
-**Cenník (RATES v `config.py`):** Každý rok doplň nový záznam `RATES[rok]` podľa aktuálneho [Integrovaného cenníka ZSE](https://www.zse.sk/dokumenty-a-tlaciva). Ak cenník pre daný rok chýba, script skončí s jasnou chybovou hláškou.
+**Výpočet:**
+- odber = kWh × (dodávka VT/NT + variabilné distribučné poplatky) × (1 + DPH)
+- fixné = (platba za OM + pevná zložka distribúcie + platba za OM výroby) × (1 + DPH), rozpočítané na dni s dátami
+- výkup = kWh × cena pásma (Po–Pi 00–10 / 10–18 / 18–24, víkend + sviatky) — **bez DPH** (domácnosť-výrobca nie je platiteľ DPH)
+
+**Cenník (`RATES` v `config_rates.py`):** zoznam období s `valid_from`; ceny **bez DPH**, opísané z faktúry ZSE. Prvé obdobie je úplné, ďalšie obsahujú len zmenené položky. Pri zmene cenníka (typicky 1. januára, ale aj v polovici roka) pridaj nové obdobie a spusti `python3 costs.py --all`. Ak pre aktuálny rok obdobie chýba, script počíta s poslednými sadzbami a vypíše upozornenie. Zdroj cien: [cenník ZSE](https://www.zse.sk/dokumenty-a-tlaciva) alebo vyúčtovacia faktúra.
+
+**Zálohy (`ADVANCES` v `config_rates.py`):** zoznam preddavkov za elektrinu (`due`, `amount_eur`). `costs.json` → `billing_period` obsahuje náklady za fakturačné obdobie, zaplatené zálohy (splatnosť ≤ dnes) a priebežný `balance_eur` (záporný = preplatok). Po novej faktúre doplň harmonogram preddavkov na ďalšie obdobie.
 
 ### 4. Automatické spúšťanie (cron)
 
